@@ -5,6 +5,7 @@
 本地，并对外提供 ``/img/<摘要>.jpg`` 形式的匿名地址，使通知能够携带图片。
 """
 
+import base64
 import hashlib
 import re
 import threading
@@ -49,7 +50,7 @@ class SynologyImageBridge(_PluginBase):
     plugin_name = "群晖图片桥"
     plugin_desc = "为 Synology Chat 等渠道提供带图片扩展名的匿名图片地址，原图本地缓存，按保留天数与容量上限自动清理。"
     plugin_icon = "synologyimagebridge.png"
-    plugin_version = "1.1.0"
+    plugin_version = "1.1.1"
     plugin_label = "工具"
     plugin_author = "gi29734401"
     plugin_config_prefix = "synologyimagebridge_"
@@ -325,14 +326,28 @@ class SynologyImageBridge(_PluginBase):
 
     @staticmethod
     def _decode_source(src: str) -> str:
-        """解码查询参数中的图片来源地址。
+        """解码图片来源参数。
 
-        :param src: 可能经过 URL 编码的图片地址
+        支持两种编码：base64url（当前格式，URL 中不含百分号，避免群晖拒绝）
+        与 URL 编码（旧格式，保留兼容）。
+
+        :param src: 图片来源参数
         :return: 原始地址；非法时返回空字符串
         """
         from urllib.parse import unquote
 
-        value = unquote(src or "").strip()
+        value = (src or "").strip()
+        if not value:
+            return ""
+        if "%" not in value:
+            try:
+                padded = value + "=" * (-len(value) % 4)
+                decoded = base64.urlsafe_b64decode(padded.encode()).decode("utf-8").strip()
+                if decoded.startswith(("http://", "https://")):
+                    return decoded
+            except Exception:  # noqa: BLE001 - 非法 base64 时回退到 URL 解码
+                pass
+        value = unquote(value).strip()
         if not value.startswith(("http://", "https://")):
             return ""
         return value
